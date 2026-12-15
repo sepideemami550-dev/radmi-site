@@ -123,6 +123,10 @@
     .header-phone-num{display:none}
   }
 
+  #leadForm .lead-error:not(:empty){display:block;color:#922341;font-size:.84rem;line-height:1.8;margin-top:5px}
+  #leadForm [aria-invalid="true"]{border-color:#922341;scroll-margin-top:120px}
+  #leadForm .consent:has(.lead-error:not(:empty)){flex-wrap:wrap}
+  #leadForm .consent .lead-error:not(:empty){width:100%}
   .form-status{display:none;margin-top:16px;padding:14px 16px;border-radius:14px;font-size:.9rem}
   .form-status.show{display:block}
   .form-status.success{background:#e3f0e5;color:#16321f;border:1px solid rgba(22,50,31,.2)}
@@ -844,19 +848,83 @@ section[id]{scroll-margin-top:150px}
 
 
   const MAKE_WEBHOOK_URL = 'https://hook.eu1.make.com/9iqwfbeogj2r5dtsinan6w3uegcu563g';
-  document.getElementById('leadForm').addEventListener('submit', async function(e){
+  const leadForm = document.getElementById('leadForm');
+  const notice = document.getElementById('formStatus');
+  const digits = s => s.replace(/[۰-۹٠-٩]/g, c => String(c.charCodeAt(0) & 15));
+  const words = /^[\p{L}][\p{L}\p{M}]*(?:[ ‌'’\-]+[\p{L}][\p{L}\p{M}]*)*$/u;
+  function handle(raw) {
+    const m = raw.match(/^(?:(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\/([a-z0-9_.]{1,30})\/?(?:[?#][^\s]*)?|@?([a-z0-9_.]{1,30}))$/i);
+    if (!m) return '';
+    const id = (m[1] || m[2]).toLowerCase();
+    return /^\.|\.$|\.\.|^(?:p|reels?|stories|explore|accounts|direct|share|tv|instagram\.com|www\.instagram\.com)$/.test(id) || !/[a-z0-9]/.test(id) ? '' : '@'+id;
+  }
+  const rules = {
+    fname: v => words.test(v) && (v.match(/\p{L}/gu)||[]).length >= 3 && v.length<=100 ? '' : 'نام و نام خانوادگی را با حداقل ۳ حرف و بدون عدد وارد کنید.',
+    fclinic: v => (v.match(/[\p{L}\p{N}]/gu)||[]).length>=2 && v.length<=150 && !/[<>]/.test(v) ? '' : 'نام برند یا کسب‌وکار باید حداقل ۲ حرف یا رقم داشته باشد.',
+    fphone: v => /^09[0-9]{9}$/.test(v) ? '' : 'شماره موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود.',
+    finstagram: v => handle(v) ? '' : 'آیدی مثل @radmi.idea یا لینک مستقیم پیج اینستاگرام را وارد کنید.',
+    fcity: v => !v || (words.test(v) && v.length<=80) ? '' : 'نام شهر را با حروف و بدون عدد وارد کنید.',
+    fservice: v => v.length<=300 ? '' : 'محصولات یا خدمات را در حداکثر ۳۰۰ کاراکتر بنویسید.',
+    fmsg: v => [...v].length<=1000 ? '' : 'توضیحات باید حداکثر ۱۰۰۰ کاراکتر باشد.',
+    fconsent: (_,el) => el.checked ? '' : 'برای ثبت درخواست، موافقت با تماس را تأیید کنید.'
+  };
+  const fields = Object.keys(rules).map(id => document.getElementById(id));
+  function validate(el) {
+    const msg = rules[el.id](digits(el.value).trim(),el);
+    document.getElementById(el.id+'-err').textContent = msg;
+    el.setAttribute('aria-invalid',String(!!msg));
+    return !msg;
+  }
+  for(const el of fields){
+    const err=document.createElement('span');
+    err.id=el.id+'-err'; err.className='lead-error';
+    err.setAttribute('aria-live','polite');
+    el.setAttribute('aria-describedby',err.id);
+    el.parentElement.appendChild(err);
+    el.addEventListener('blur',()=>validate(el));
+    el.addEventListener('input',()=>{
+      if(el.type!=='checkbox' && el.value!==digits(el.value)){
+        const pos=el.selectionStart;
+        el.value=digits(el.value);
+        if(pos!=null) el.setSelectionRange(pos,pos);
+      }
+      if(err.textContent) validate(el);
+      notice.className='form-status';
+    });
+  }
+  let sending=false, lastAttempt=0, recent={};
+  const cacheKey='radmi-lead-v1';
+  async function fingerprint(value){
+    if(!window.crypto?.subtle) return '';
+    const digest=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(digest)).join('-');
+  }
+  function readRecent(){
+    try {const stored=JSON.parse(localStorage.getItem(cacheKey)); if(stored?.time>recent.time || (!recent.time && stored?.time)) recent=stored;}catch{}
+  }
+  function blocked(msg){
+    notice.textContent=msg; notice.className='form-status error show';
+    sending=false;
+  }
+  leadForm.addEventListener('submit', async function(e){
     e.preventDefault();
-    const form = e.currentTarget;
-    const status = document.getElementById('formStatus');
-    const submitBtn = document.getElementById('submitBtn');
-    const name = document.getElementById('fname').value.trim();
-    const clinic = document.getElementById('fclinic').value.trim();
-    const phone = document.getElementById('fphone').value.trim();
-    const instagram = document.getElementById('finstagram').value.trim();
-    const city = document.getElementById('fcity').value.trim();
-    const service = document.getElementById('fservice').value.trim();
-    const msg = document.getElementById('fmsg').value.trim();
-    if(document.getElementById('fwebsite').value) return;
+    const form=e.currentTarget;
+    if(sending || document.getElementById('fwebsite').value) return;
+    notice.className='form-status';
+    const bad=fields.filter(el=>!validate(el));
+    if(bad.length){bad[0].focus();return;}
+    const [name,clinic,phone,profile,city,service,msg]=fields.map(el=>digits(el.value).trim());
+    const instagram=handle(profile);
+    const status=notice, submitBtn=document.getElementById('submitBtn');
+    sending=true;
+    const key=await fingerprint(phone+'|'+instagram).catch(()=>'');
+    readRecent();
+    const now=Date.now();
+    if(key && now-(recent.ids?.[key]||0)<600000)
+      return blocked('برای این شماره و پیج در ۱۰ دقیقهٔ گذشته درخواست ارسال شده است.');
+    if(now-Math.max(lastAttempt,recent.time||0)<30000)
+      return blocked('بین دو ارسال حداقل ۳۰ ثانیه فاصله بگذارید.');
+    lastAttempt=now;
     const payload = {
       name, clinic, phone, instagram, city, service, message:msg,
       lead_source_category:'organic_inbound',
@@ -875,8 +943,12 @@ section[id]{scroll-margin-top:150px}
       const formPayload = new FormData();
       Object.entries(payload).forEach(([key,value])=>formPayload.append(key, value));
       await fetch(MAKE_WEBHOOK_URL, {method:'POST', mode:'no-cors', body:formPayload});
-      status.textContent = 'درخواست شما با موفقیت ثبت شد. نتیجه بررسی اولیه از طریق تماس یا واتساپ اعلام می‌شود.';
+      status.textContent = 'درخواست شما ارسال شد. نتیجه بررسی اولیه از طریق تماس یا واتساپ اعلام می‌شود.';
       status.className = 'form-status success show';
+      const ids=Object.fromEntries(Object.entries(recent.ids||{}).filter(([,t])=>now-t<600000));
+      if(key) ids[key]=Date.now();
+      recent={time:Date.now(),ids};
+      try {localStorage.setItem(cacheKey,JSON.stringify(recent));}catch{}
       form.reset();
     }catch(error){
       const text = `سلام رادمی،\nنام: ${name}\nنام برند یا کسب‌وکار: ${clinic}\nشماره تماس: ${phone}\nپیج اینستاگرام: ${instagram}${city ? '\nشهر: '+city : ''}${service ? '\nمحصولات یا خدمات اصلی: '+service : ''}${msg ? '\nتوضیح: '+msg : ''}\n\nبرای ارزیابی رایگان رادمی پیام می‌دهم.`;
@@ -884,10 +956,11 @@ section[id]{scroll-margin-top:150px}
       status.textContent = 'برای تکمیل درخواست، پیام آماده‌شده را در واتساپ ارسال کنید.';
       status.className = 'form-status success show';
     }finally{
-      submitBtn.disabled = false;
+      sending=false; submitBtn.disabled = false;
       submitBtn.textContent = 'ثبت درخواست ارزیابی';
     }
   });
+  leadForm.noValidate=true;
 </script>
 </body>
 </html>
