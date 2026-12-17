@@ -594,7 +594,7 @@ html body section[id]{scroll-margin-top:0}
 #home .hero-copy .lede{font-size:.91rem;line-height:1.85;font-weight:500;margin-bottom:15px}
 #home .hero-copy .path,#home .hero-copy .lede+p{display:none}
 #home .hero-actions .btn{width:100%;padding:11px 12px}
-html.rm-ready section.rm-detail:not(.rm-current),html.rm-inside #home,html.rm-inside .rm-directory{display:none!important}
+html.rm-ready section[id]:not(#home):not(.rm-current),html.rm-inside #home,html.rm-inside .rm-directory{display:none!important}
 .rm-directory{display:grid;gap:12px;margin:0 20px 24px}
 .rm-card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:0 4px 14px #16321f08}
 .rm-card h2{font:800 1.08rem/1.6 var(--sans);color:var(--forest);margin:0}
@@ -612,6 +612,7 @@ footer .footer-bottom{margin-top:14px;padding-top:12px;gap:7px;font-size:.76rem}
 </style>
 </head>
 <body>
+<script>if(matchMedia('(max-width:767px)').matches){document.documentElement.classList.add('rm-ready');window.addEventListener('DOMContentLoaded',()=>{if(!document.querySelector('.rm-directory'))document.documentElement.classList.remove('rm-ready')})}</script>
 
 <!-- ============ TOP BAR ============ -->
 <div class="topbar">
